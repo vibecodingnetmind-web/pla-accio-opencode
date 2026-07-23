@@ -17,6 +17,11 @@ function toDb(obj: Record<string, any>): Record<string, any> {
 
 export async function seedDemoData() {
   if (localStorage.getItem(SEEDED_KEY)) return;
+  const { count } = await supabase.from('events').select('*', { head: true, count: 'exact' });
+  if (count && count > 0) {
+    localStorage.setItem(SEEDED_KEY, 'true');
+    return;
+  }
 
   const eventId = genId();
   const facilitatorId = genId();
