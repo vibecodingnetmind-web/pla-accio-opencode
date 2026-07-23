@@ -1,3 +1,5 @@
+import { supabase } from '../lib/supabase';
+
 export interface ActionPlanEvent {
   id: string;
   name: string;
@@ -57,7 +59,7 @@ export interface AiChatMessage {
   createdAt: string;
 }
 
-type StorageData = {
+interface StorageData {
   events: ActionPlanEvent[];
   participants: Participant[];
   actions: Action[];
@@ -65,21 +67,9 @@ type StorageData = {
   helpOffers: HelpOffer[];
   aiAnalyses: AiAnalysis[];
   aiChatMessages: AiChatMessage[];
-};
-
-const STORAGE_KEY = 'action-plan-app-data';
-
-function loadData(): StorageData {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return { events: [], participants: [], actions: [], likes: [], helpOffers: [], aiAnalyses: [], aiChatMessages: [] };
 }
 
-function saveData(data: StorageData) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-}
+let cache: StorageData | null = null;
 
 function genId(): string {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
@@ -113,6 +103,51 @@ function setStoredEventId(eventId: string) {
 function clearStoredSession() {
   localStorage.removeItem('participant-name');
   localStorage.removeItem('event-id');
+}
+
+type CamelCaseRow<T, K extends keyof T = keyof T> = {
+  [P in K as P extends string ? (P extends 'facilitatorId' ? 'facilitator_id' : P extends 'eventId' ? 'event_id' : P extends 'browserId' ? 'browser_id' : P extends 'participantId' ? 'participant_id' : P extends 'actionId' ? 'action_id' : P extends 'finalMessage' ? 'final_message' : P extends 'createdAt' ? 'created_at' : P extends 'updatedAt' ? 'updated_at' : P) : never]: T[P];
+};
+
+function toDb<T extends Record<string, any>>(obj: T): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    out[k.replace(/([A-Z])/g, '_$1').toLowerCase()] = v;
+  }
+  return out;
+}
+
+function fromDb<T>(row: Record<string, any>): T {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(row)) {
+    out[k.replace(/_([a-z])/g, (_, c) => c.toUpperCase())] = v;
+  }
+  return out as T;
+}
+
+async function loadAllFromSupabase(): Promise<StorageData> {
+  const tables = ['events', 'participants', 'actions', 'likes', 'help_offers', 'ai_analyses', 'ai_chat_messages'] as const;
+  const results = await Promise.all(
+    tables.map(t => supabase.from(t).select('*').then(r => r.data || []))
+  );
+  return {
+    events: results[0].map(fromDb<ActionPlanEvent>),
+    participants: results[1].map(fromDb<Participant>),
+    actions: results[2].map(fromDb<Action>),
+    likes: results[3].map(fromDb<Like>),
+    helpOffers: results[4].map(fromDb<HelpOffer>),
+    aiAnalyses: results[5].map(fromDb<AiAnalysis>),
+    aiChatMessages: results[6].map(fromDb<AiChatMessage>),
+  };
+}
+
+function loadData(): StorageData {
+  return cache || { events: [], participants: [], actions: [], likes: [], helpOffers: [], aiAnalyses: [], aiChatMessages: [] };
+}
+
+export async function initialize() {
+  if (cache) return;
+  cache = await loadAllFromSupabase();
 }
 
 export function isFacilitator(): boolean {
@@ -155,8 +190,7 @@ export const store = {
 
   getCurrentParticipantName,
 
-  createEvent(name: string, description: string, objective: string, date: string, finalMessage: string): ActionPlanEvent {
-    const data = loadData();
+  async createEvent(name: string, description: string, objective: string, date: string, finalMessage: string): Promise<ActionPlanEvent> {
     const event: ActionPlanEvent = {
       id: genId(),
       name,
@@ -167,26 +201,28 @@ export const store = {
       facilitatorId: getBrowserId(),
       createdAt: new Date().toISOString(),
     };
+    await supabase.from('events').insert(toDb(event));
+    const data = loadData();
     data.events.push(event);
-    saveData(data);
+    cache = data;
     return event;
   },
 
   getEvent(eventId: string): ActionPlanEvent | undefined {
-    const data = loadData();
-    return data.events.find(e => e.id === eventId);
+    return loadData().events.find(e => e.id === eventId);
   },
 
   getEvents(): ActionPlanEvent[] {
     return loadData().events;
   },
 
-  joinEvent(eventId: string, name: string): Participant {
+  async joinEvent(eventId: string, name: string): Promise<Participant> {
     const data = loadData();
     const browserId = getBrowserId();
     let participant = data.participants.find(p => p.browserId === browserId && p.eventId === eventId);
     if (participant) {
       participant.name = name;
+      await supabase.from('participants').update({ name }).eq('id', participant.id);
     } else {
       participant = {
         id: genId(),
@@ -195,9 +231,10 @@ export const store = {
         browserId,
         createdAt: new Date().toISOString(),
       };
+      await supabase.from('participants').insert(toDb(participant));
       data.participants.push(participant);
     }
-    saveData(data);
+    cache = data;
     setStoredName(name);
     setStoredEventId(eventId);
     return participant;
@@ -211,8 +248,7 @@ export const store = {
     return loadData().participants.find(p => p.id === participantId);
   },
 
-  addAction(eventId: string, title: string, description: string, horizon: Action['horizon']): Action {
-    const data = loadData();
+  async addAction(eventId: string, title: string, description: string, horizon: Action['horizon']): Promise<Action> {
     const participant = getCurrentParticipant();
     if (!participant) throw new Error('No participant');
     const action: Action = {
@@ -225,12 +261,14 @@ export const store = {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+    await supabase.from('actions').insert(toDb(action));
+    const data = loadData();
     data.actions.push(action);
-    saveData(data);
+    cache = data;
     return action;
   },
 
-  updateAction(actionId: string, title: string, description: string, horizon: Action['horizon']) {
+  async updateAction(actionId: string, title: string, description: string, horizon: Action['horizon']) {
     const data = loadData();
     const idx = data.actions.findIndex(a => a.id === actionId);
     if (idx === -1) return;
@@ -238,24 +276,31 @@ export const store = {
     data.actions[idx].description = description;
     data.actions[idx].horizon = horizon;
     data.actions[idx].updatedAt = new Date().toISOString();
-    saveData(data);
+    await supabase.from('actions').update(toDb(data.actions[idx])).eq('id', actionId);
+    cache = data;
   },
 
-  deleteAction(actionId: string) {
+  async deleteAction(actionId: string) {
     const data = loadData();
     data.actions = data.actions.filter(a => a.id !== actionId);
     data.likes = data.likes.filter(l => l.actionId !== actionId);
     data.helpOffers = data.helpOffers.filter(h => h.actionId !== actionId);
-    saveData(data);
+    await Promise.all([
+      supabase.from('actions').delete().eq('id', actionId),
+      supabase.from('likes').delete().eq('action_id', actionId),
+      supabase.from('help_offers').delete().eq('action_id', actionId),
+    ]);
+    cache = data;
   },
 
-  moveAction(actionId: string, newHorizon: Action['horizon']) {
+  async moveAction(actionId: string, newHorizon: Action['horizon']) {
     const data = loadData();
     const idx = data.actions.findIndex(a => a.id === actionId);
     if (idx === -1) return;
     data.actions[idx].horizon = newHorizon;
     data.actions[idx].updatedAt = new Date().toISOString();
-    saveData(data);
+    await supabase.from('actions').update({ horizon: newHorizon, updated_at: data.actions[idx].updatedAt }).eq('id', actionId);
+    cache = data;
   },
 
   getActions(eventId: string): Action[] {
@@ -266,17 +311,20 @@ export const store = {
     return loadData().actions.filter(a => a.eventId === eventId && a.participantId === participantId);
   },
 
-  toggleLike(actionId: string): boolean {
+  async toggleLike(actionId: string): Promise<boolean> {
     const data = loadData();
     const browserId = getBrowserId();
     const existing = data.likes.find(l => l.actionId === actionId && l.browserId === browserId);
     if (existing) {
       data.likes = data.likes.filter(l => l.id !== existing.id);
-      saveData(data);
+      await supabase.from('likes').delete().eq('id', existing.id);
+      cache = data;
       return false;
     } else {
-      data.likes.push({ id: genId(), actionId, browserId, createdAt: new Date().toISOString() });
-      saveData(data);
+      const like: Like = { id: genId(), actionId, browserId, createdAt: new Date().toISOString() };
+      await supabase.from('likes').insert(toDb(like));
+      data.likes.push(like);
+      cache = data;
       return true;
     }
   },
@@ -290,18 +338,21 @@ export const store = {
     return loadData().likes.filter(l => l.actionId === actionId).length;
   },
 
-  toggleHelpOffer(actionId: string): boolean {
+  async toggleHelpOffer(actionId: string): Promise<boolean> {
     const data = loadData();
     const participant = getCurrentParticipant();
     if (!participant) return false;
     const existing = data.helpOffers.find(h => h.actionId === actionId && h.participantId === participant.id);
     if (existing) {
       data.helpOffers = data.helpOffers.filter(h => h.id !== existing.id);
-      saveData(data);
+      await supabase.from('help_offers').delete().eq('id', existing.id);
+      cache = data;
       return false;
     } else {
-      data.helpOffers.push({ id: genId(), actionId, participantId: participant.id, createdAt: new Date().toISOString() });
-      saveData(data);
+      const offer: HelpOffer = { id: genId(), actionId, participantId: participant.id, createdAt: new Date().toISOString() };
+      await supabase.from('help_offers').insert(toDb(offer));
+      data.helpOffers.push(offer);
+      cache = data;
       return true;
     }
   },
@@ -359,11 +410,12 @@ export const store = {
     };
   },
 
-  saveAiAnalysis(eventId: string, analysis: string): AiAnalysis {
-    const data = loadData();
+  async saveAiAnalysis(eventId: string, analysis: string): Promise<AiAnalysis> {
     const aiAnalysis: AiAnalysis = { id: genId(), eventId, analysis, createdAt: new Date().toISOString() };
+    await supabase.from('ai_analyses').insert(toDb(aiAnalysis));
+    const data = loadData();
     data.aiAnalyses.push(aiAnalysis);
-    saveData(data);
+    cache = data;
     return aiAnalysis;
   },
 
@@ -371,11 +423,12 @@ export const store = {
     return loadData().aiAnalyses.filter(a => a.eventId === eventId);
   },
 
-  addAiChatMessage(eventId: string, role: 'user' | 'assistant', content: string): AiChatMessage {
-    const data = loadData();
+  async addAiChatMessage(eventId: string, role: 'user' | 'assistant', content: string): Promise<AiChatMessage> {
     const msg: AiChatMessage = { id: genId(), eventId, role, content, createdAt: new Date().toISOString() };
+    await supabase.from('ai_chat_messages').insert(toDb(msg));
+    const data = loadData();
     data.aiChatMessages.push(msg);
-    saveData(data);
+    cache = data;
     return msg;
   },
 

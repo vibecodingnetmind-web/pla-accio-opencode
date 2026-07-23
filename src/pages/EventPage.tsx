@@ -24,9 +24,9 @@ const EventPage = () => {
   const storedEventId = store.getStoredEventId();
   const isFacilitator = store.isFacilitator();
 
-  const handleJoin = () => {
+  const handleJoin = async () => {
     if (!name.trim()) return;
-    store.joinEvent(eventId, name.trim());
+    await store.joinEvent(eventId, name.trim());
     setSubmitted(true);
     setRefreshKey(k => k + 1);
   };

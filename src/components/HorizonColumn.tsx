@@ -52,28 +52,28 @@ const HorizonColumn = ({
   const [editingAction, setEditingAction] = useState<Action | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Action | null>(null);
 
-  const handleAdd = (title: string, description: string, h: string) => {
-    store.addAction(eventId, title, description, h as Action['horizon']);
+  const handleAdd = async (title: string, description: string, h: string) => {
+    await store.addAction(eventId, title, description, h as Action['horizon']);
     setShowForm(false);
     onRefresh();
   };
 
-  const handleEdit = (title: string, description: string, h: string) => {
+  const handleEdit = async (title: string, description: string, h: string) => {
     if (!editingAction) return;
-    store.updateAction(editingAction.id, title, description, h as Action['horizon']);
+    await store.updateAction(editingAction.id, title, description, h as Action['horizon']);
     setEditingAction(null);
     onRefresh();
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!deleteTarget) return;
-    store.deleteAction(deleteTarget.id);
+    await store.deleteAction(deleteTarget.id);
     setDeleteTarget(null);
     onRefresh();
   };
 
-  const handleMove = (actionId: string, newHorizon: string) => {
-    store.moveAction(actionId, newHorizon as Action['horizon']);
+  const handleMove = async (actionId: string, newHorizon: string) => {
+    await store.moveAction(actionId, newHorizon as Action['horizon']);
     onRefresh();
   };
 

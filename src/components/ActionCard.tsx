@@ -66,14 +66,14 @@ const ActionCard = ({
   const [localHelpCount, setLocalHelpCount] = useState(helpCount);
   const [showMoveMenu, setShowMoveMenu] = useState(false);
 
-  const handleLike = () => {
-    const nowLiked = store.toggleLike(actionId);
+  const handleLike = async () => {
+    const nowLiked = await store.toggleLike(actionId);
     setLiked(nowLiked);
     setLocalLikes(prev => nowLiked ? prev + 1 : prev - 1);
   };
 
-  const handleHelp = () => {
-    const nowHelping = store.toggleHelpOffer(actionId);
+  const handleHelp = async () => {
+    const nowHelping = await store.toggleHelpOffer(actionId);
     setHelping(nowHelping);
     const participant = store.getCurrentParticipant();
     if (nowHelping && participant) {

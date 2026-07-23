@@ -23,28 +23,26 @@ const AIAnalysis = () => {
 
   const stats = store.getStats(eventId);
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     setGenerating(true);
-    setTimeout(() => {
-      const result = store.generateAiAnalysis(eventId);
-      store.saveAiAnalysis(eventId, result);
-      setAnalysis(result);
-      setGenerating(false);
-    }, 1500);
+    await new Promise(r => setTimeout(r, 1500));
+    const result = store.generateAiAnalysis(eventId);
+    await store.saveAiAnalysis(eventId, result);
+    setAnalysis(result);
+    setGenerating(false);
   };
 
-  const handleChatSubmit = (e: React.FormEvent) => {
+  const handleChatSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
     const userMsg = chatInput.trim();
     setChatInput('');
     setChatMessages(prev => [...prev, { role: 'user', content: userMsg }]);
-    store.addAiChatMessage(eventId, 'user', userMsg);
-    setTimeout(() => {
-      const response = store.generateAiResponse(eventId, userMsg);
-      setChatMessages(prev => [...prev, { role: 'assistant', content: response }]);
-      store.addAiChatMessage(eventId, 'assistant', response);
-    }, 800);
+    await store.addAiChatMessage(eventId, 'user', userMsg);
+    await new Promise(r => setTimeout(r, 800));
+    const response = store.generateAiResponse(eventId, userMsg);
+    setChatMessages(prev => [...prev, { role: 'assistant', content: response }]);
+    await store.addAiChatMessage(eventId, 'assistant', response);
   };
 
   const formatMarkdown = (text: string) => {

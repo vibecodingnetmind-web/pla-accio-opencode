@@ -16,14 +16,14 @@ const CreateEvent = () => {
   const [error, setError] = useState('');
   const [createdEventId, setCreatedEventId] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setError('El nom de l\'esdeveniment és obligatori');
       return;
     }
     setError('');
-    const event = store.createEvent(
+    const event = await store.createEvent(
       name.trim(),
       description.trim(),
       objective.trim(),

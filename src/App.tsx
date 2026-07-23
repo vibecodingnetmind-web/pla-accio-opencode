@@ -8,13 +8,28 @@ import EventPage from "./pages/EventPage";
 import AIAnalysis from "./pages/AIAnalysis";
 import FacilitatorDashboard from "./pages/FacilitatorDashboard";
 import Index from "./pages/Index";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { initialize } from "@/store/actionPlanStore";
 import { seedDemoData } from "@/store/seedData";
 
 const App = () => {
+  const [ready, setReady] = useState(false);
+
   useEffect(() => {
-    seedDemoData();
+    (async () => {
+      await initialize();
+      await seedDemoData();
+      setReady(true);
+    })();
   }, []);
+
+  if (!ready) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-gray-50">
+        <p className="text-gray-500 text-lg">Carregant dades...</p>
+      </div>
+    );
+  }
 
   return (
     <TooltipProvider>
